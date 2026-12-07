@@ -72,7 +72,10 @@ that merely runs past the edge stays whole.
 Permissive extraction retains recoverable output and records conditions that
 may have made it incomplete in `Document.Warnings` and `Page.Warnings`.
 Strict mode returns the partial document with a `*pdf.StrictError` at the first
-such condition. `pdf.ErrPasswordRequired` is available for `errors.Is`.
+such condition. `pdf.ErrPasswordRequired` is available for `errors.Is`, as is
+`pdf.ErrFIPSUnsupported`: under `GODEBUG=fips140=only` a document encrypted
+with RC4 or AES-128 is refused, since its key derivation needs MD5; AES-256
+documents still open.
 
 Text that annotations paint over the page — filled form fields, free-text
 comments, stamps — is part of the page's text, as a viewer shows it and as

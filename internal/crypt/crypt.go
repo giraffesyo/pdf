@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/fips140"
 	"crypto/md5" //nolint:gosec // ISO 32000-1 §7.6.3 mandates MD5 for key derivation
 	"crypto/rc4" //nolint:gosec // ISO 32000-1 §7.6.3 mandates RC4 as a stream cipher
 	"errors"
@@ -22,6 +23,12 @@ import (
 // ErrPasswordRequired means the supplied password matched neither the user
 // nor the owner password.
 var ErrPasswordRequired = errors.New("pdf: encrypted document requires a password")
+
+// ErrFIPSUnsupported means the document uses the RC4 or AES-128 standard
+// handler (V 1-4), whose keys are derived with MD5, and the process runs in
+// FIPS 140-only mode (GODEBUG=fips140=only), where crypto/md5 and crypto/rc4
+// panic. AES-256 documents (V 5) are unaffected.
+var ErrFIPSUnsupported = errors.New("pdf: document encryption needs MD5 and RC4, which FIPS 140-only mode does not allow")
 
 // Method is the cipher applied to a string or stream.
 type Method int
@@ -90,11 +97,15 @@ func NewWithPassword(c Config, password []byte) (*Decryptor, error) {
 	case c.V >= 5 || c.R >= 5:
 		d, err = newAES256(c, password)
 	case c.V >= 1 && c.V <= 4:
-		d, err = newRC4orAES(c, password)
+		if fips140.Enforced() {
+			err = ErrFIPSUnsupported
+		} else {
+			d, err = newRC4orAES(c, password)
+		}
 	default:
 		return nil, fmt.Errorf("pdf: unsupported /Encrypt version V=%d R=%d", c.V, c.R)
 	}
-	if errors.Is(err, ErrPasswordRequired) && c.V >= 4 &&
+	if (errors.Is(err, ErrPasswordRequired) || errors.Is(err, ErrFIPSUnsupported)) && c.V >= 4 &&
 		methodForFilter(c, c.StmF) == Identity && methodForFilter(c, c.StrF) == Identity {
 		return &Decryptor{stmF: Identity, strF: Identity}, nil
 	}
