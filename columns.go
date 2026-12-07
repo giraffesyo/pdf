@@ -162,6 +162,7 @@ type orderScratch struct {
 	ordered   []layoutLine
 	kept      []interval
 	band      bandState
+	structure structureScratch
 }
 
 var orderScratchPool = sync.Pool{New: func() any { return new(orderScratch) }}
@@ -182,6 +183,9 @@ func putOrderScratch(sc *orderScratch) {
 	}
 	for i := range sc.other {
 		sc.other[i] = placed{}
+	}
+	if !sc.structure.release() {
+		return
 	}
 	orderScratchPool.Put(sc)
 }

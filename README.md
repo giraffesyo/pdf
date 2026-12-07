@@ -26,7 +26,11 @@ that encode no space characters at all still come out readable. Rotated and
 vertical runs retain their reading direction. Side-by-side columns — journal
 papers, newsletters, fact sheets — read one after another, with titles,
 full-width figures and text below the columns in their places, while
-tables keep their rows. Arabic and Hebrew, which PDFs
+tables keep their rows. Tagged PDFs — government forms, and what Word,
+InDesign, Chrome and LaTeX export with tagging on — read in the order their
+structure tree records, paragraph by paragraph, so a form's boxes side by
+side and a sidebar beside the text it interrupts read whole and in place;
+`LayoutOptions.IgnoreStructure` reads them by position instead. Arabic and Hebrew, which PDFs
 paint in visual order, read back in logical order, with numbers and
 embedded left-to-right words in place (the Unicode Bidirectional
 Algorithm's reordering, applied in reverse). `Page.TextIn` and
@@ -213,7 +217,10 @@ searchable.
   in order and keeps tables in rows, but irregular layouts — tables of
   sentences, text wrapped around figures — may still need
   application-specific analysis of glyph quads; `LayoutColumns` forces
-  column reading and `LayoutContentOrder` keeps the stream's order.
+  column reading and `LayoutContentOrder` keeps the stream's order. A
+  tagged PDF's structure tree is trusted for the order of its blocks, so a
+  badly tagged one reads as badly as it is tagged; `IgnoreStructure` opts
+  out.
 - `Identity-H` and `Identity-V` CMaps are built in, and the Unicode CMaps
   (`UniJIS-UCS2-H`, `UniGB-UTF16-H`, `UniKS-UTF8-V`, …) read without their
   data, since their codes are the text; their non-ASCII widths then take

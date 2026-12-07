@@ -13,6 +13,7 @@ extremists emphasizing attacks in public gathering locations, further underscore
 measures to keep facilities and people safe.1 Although there are currently no specific or imminent threats to temporary
 facilities, the Cybersecurity and Infrastructure Security Agency (CISA) recommends that operators determine whether a
 security plan exists for the facility and if current protective measures provide the necessary security for the event.
+1 For continued information on threats, visit the National Terrorism Advisory System web page at dhs.gov/national-terrorism-advisory-system.
 VULNERABILITY ASSESSMENT & EMERGENCY ACTION PLAN
 To comprehensively mitigate the impacts of a potential attack to a temporary facility, an important first step is
 to conduct a vulnerability assessment to identify and prioritize areas of concern that need to be addressed. In
@@ -23,6 +24,8 @@ facility, and its current temporary use/purpose. If possible, exercise the plans
 responders to assess capabilities and security measures to determine potential areas for improvement. CISA Protective
 Security Advisors, security subject matter experts located throughout the country, are available to assist with vulnerability
 assessments, emergency action planning, exercises, and security-based coordination.3
+2 cisa.gov/active-shooter-emergency-action-plan-video.
+3 For more information visit cisa.gov/protective-security-advisors or email central@cisa.dhs.gov.
 RISK MITIGATION
 Upon conducting a vulnerability assessment, operators of temporary facilities should consider implementing
 appropriate protective measures to address potential gaps in security. This can be accomplished in a manner that
@@ -53,6 +56,7 @@ Train support personnel to report unattended/
 suspicious bags, parcels, or cookware immediately to law
 enforcement. A suspicious item can be anything that is
 hidden, obviously suspicious, and not typical.4
+4 cisa.gov/what-to-do-bomb-threat.
 Post appropriate way-finding/directional signage and the
 International Symbol of Accessibility on entrances and
 paths that guide the public to the facility.
@@ -64,10 +68,6 @@ Consider measures related to access control—bag check
 procedures, identification of screened personnel, and
 implementation of screening devices such as walk-through
 metal detectors or hand-held metal detectors.
-1 For continued information on threats, visit the National Terrorism Advisory System web page at dhs.gov/national-terrorism-advisory-system.
-2 cisa.gov/active-shooter-emergency-action-plan-video.
-3 For more information visit cisa.gov/protective-security-advisors or email central@cisa.dhs.gov.
-4 cisa.gov/what-to-do-bomb-threat.
 CISA | DEFEND TODAY, SECURE TOMORROW
 cisa.gov Central@cisa.gov LinkedIn.com/company/cisagov @CISAgov | @cyber | @uscert_gov Facebook.com/CISA @cisagov
 
@@ -77,6 +77,8 @@ Immediately call 9-1-1. Set the emergency action plan in motion. Every employee 
 emergency task should know how and when to perform it; this may include life-saving procedures. The Federal Emergency
 Management Agency’s You Are the Help until Help Arrives5 curriculum and the Department of Homeland Security Stop the
 Bleed6 program teach life-saving first aid techniques that should be incorporated into planning efforts.
+5 community.fema.gov/until-help-arrives.
+6 dhs.gov/stopthebleed.
 RESOURCES
 CISA provides access to a wealth of capabilities that support security capacity building efforts, including
 resources, training, and exercises.
@@ -114,7 +116,5 @@ Department of Homeland Security’s (DHS) If You See Something, Say Something®
 dhs.gov/see-something-say-something
 Provides public awareness of the indicators of terrorism and targeted violence, as well as the importance of reporting
 suspicious activity to state and local law enforcement.
-5 community.fema.gov/until-help-arrives.
-6 dhs.gov/stopthebleed.
 CISA | DEFEND TODAY, SECURE TOMORROW
 cisa.gov Central@cisa.gov LinkedIn.com/company/cisagov @CISAgov | @cyber | @uscert_gov Facebook.com/CISA @cisagov
