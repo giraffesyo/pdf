@@ -52,7 +52,7 @@ func (r *Reader) readXrefSection(off int64, seen map[int64]bool) error {
 		seen[off] = true
 
 		w := r.slice(off, 16)
-		var trailer dict
+		var trailer *dict
 		var prev, xrefStm int64
 		var err error
 		if bytes.HasPrefix(bytes.TrimLeft(w, " \t\r\n"), []byte("xref")) {
@@ -66,12 +66,12 @@ func (r *Reader) readXrefSection(off int64, seen map[int64]bool) error {
 		if r.trailer == nil {
 			r.trailer = trailer
 		}
-		if v, ok := trailer["XRefStm"]; ok { // hybrid-reference file
+		if v, ok := trailer.get("XRefStm"); ok { // hybrid-reference file
 			if n, ok := v.(int64); ok {
 				xrefStm = n
 			}
 		}
-		if v, ok := trailer["Prev"]; ok {
+		if v, ok := trailer.get("Prev"); ok {
 			if n, ok := v.(int64); ok {
 				prev = n
 			}
@@ -90,7 +90,7 @@ func (r *Reader) readXrefSection(off int64, seen map[int64]bool) error {
 }
 
 // readClassicXref parses a classic "xref" table and its trailer.
-func (r *Reader) readClassicXref(off int64) (dict, error) {
+func (r *Reader) readClassicXref(off int64) (*dict, error) {
 	limit := min(r.size-off, int64(safeio.MaxStreamBytes))
 	buf := r.slice(off, limit)
 	// Skip the "xref" keyword.
@@ -133,21 +133,21 @@ func (r *Reader) readClassicXref(off int64) (dict, error) {
 	}
 
 	// Parse the trailer dictionary.
-	p := &objParser{lex: lex, r: r}
 	tok := lex.next()
 	if tok.kind != tokDictOpen {
 		return nil, errors.New("pdf: xref trailer is not a dictionary")
 	}
+	p := objParser{lex: *lex, r: r}
 	d, err := p.parseDict(0)
 	if err != nil {
 		return nil, err
 	}
-	td, _ := d.(dict)
+	td, _ := d.(*dict)
 	return td, nil
 }
 
 // readXrefStream parses a PDF 1.5 cross-reference stream at off.
-func (r *Reader) readXrefStream(off int64) (dict, error) {
+func (r *Reader) readXrefStream(off int64) (*dict, error) {
 	obj, err := r.parseObjectAt(off, r.objNumAt(off), 0)
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func (r *Reader) readXrefStream(off int64) (dict, error) {
 	if err != nil {
 		return nil, err
 	}
-	size := int(r.asInt(s.d["Size"]))
+	size := int(r.asInt(s.d.lookup("Size")))
 	index := xrefIndex(s.d, size)
 	rowLen := w0 + w1 + w2
 	if rowLen == 0 {
@@ -206,22 +206,28 @@ func (r *Reader) readXrefStream(off int64) (dict, error) {
 // (xref streams, object streams during bootstrap use the same path but
 // object streams may be encrypted — see objStmObject).
 func (r *Reader) rawStreamBytes(s *stream) ([]byte, error) {
+	return r.rawStreamBytesInto(nil, s)
+}
+
+// rawStreamBytesInto is rawStreamBytes decoding into buf's capacity.
+func (r *Reader) rawStreamBytesInto(buf []byte, s *stream) ([]byte, error) {
 	rc, err := r.streamReader(s)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	return safeio.ReadAllGuarded(rc), nil
+	data, _ := safeio.AppendAllGuardedLimitError(buf[:0], rc, safeio.MaxStreamBytes)
+	return data, nil
 }
 
-func xrefWidths(d dict) (int, int, int, error) {
-	wv, ok := d["W"].([]Value)
-	if !ok || len(wv) < 3 {
+func xrefWidths(d *dict) (int, int, int, error) {
+	wp, ok := d.lookup("W").(*[]Value)
+	if !ok || len(*wp) < 3 {
 		return 0, 0, 0, errors.New("pdf: xref stream missing /W")
 	}
 	w := make([]int, 3)
 	for i := range 3 {
-		n, ok := wv[i].Int64()
+		n, ok := (*wp)[i].Int64()
 		if !ok || n < 0 || n > 8 {
 			return 0, 0, 0, errors.New("pdf: invalid /W field width")
 		}
@@ -230,8 +236,9 @@ func xrefWidths(d dict) (int, int, int, error) {
 	return w[0], w[1], w[2], nil
 }
 
-func xrefIndex(d dict, size int) []int {
-	if iv, ok := d["Index"].([]Value); ok {
+func xrefIndex(d *dict, size int) []int {
+	if ip, ok := d.lookup("Index").(*[]Value); ok {
+		iv := *ip
 		idx := make([]int, 0, len(iv))
 		for _, e := range iv {
 			n, _ := e.Int64()
@@ -302,7 +309,7 @@ func (r *Reader) rebuildXref() error {
 	if td := r.lastTrailer(data); td != nil {
 		r.trailer = td
 	} else if root := r.findCatalog(); root > 0 {
-		r.trailer = dict{"Root": ref{root, 0}}
+		r.trailer = newDict(r, []dictEntry{{key: "Root", value: &ref{root, 0}}})
 	} else {
 		return errors.New("pdf: no cross-reference data and no catalog found")
 	}
@@ -432,7 +439,7 @@ func scanIntBackward(data []byte, pos int) (val int, ok bool, start int) {
 }
 
 // lastTrailer returns the last "trailer <<…>>" dictionary in the file.
-func (r *Reader) lastTrailer(data []byte) dict {
+func (r *Reader) lastTrailer(data []byte) *dict {
 	idx := bytes.LastIndex(data, []byte("trailer"))
 	if idx < 0 {
 		return nil
@@ -441,13 +448,13 @@ func (r *Reader) lastTrailer(data []byte) dict {
 	if t := lex.next(); t.kind != tokDictOpen {
 		return nil
 	}
-	p := &objParser{lex: lex, r: r}
+	p := objParser{lex: *lex, r: r}
 	d, err := p.parseDict(0)
 	if err != nil {
 		return nil
 	}
-	td, _ := d.(dict)
-	if _, ok := td["Root"]; !ok {
+	td, _ := d.(*dict)
+	if _, ok := td.get("Root"); !ok {
 		return nil
 	}
 	return td
@@ -464,8 +471,8 @@ func (r *Reader) findCatalog() int {
 		if err != nil {
 			continue
 		}
-		if d, ok := obj.(dict); ok {
-			if n, ok := d["Type"].(name); ok && n == "Catalog" {
+		if d, ok := obj.(*dict); ok {
+			if n, ok := d.lookup("Type").(name); ok && n == "Catalog" {
 				return num
 			}
 		}

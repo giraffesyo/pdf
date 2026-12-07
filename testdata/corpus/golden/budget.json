@@ -1,54 +1,54 @@
 {
   "adivorciar": {
-    "bytes": 354140,
-    "allocs": 2191
+    "bytes": 363012,
+    "allocs": 1002
   },
   "alice-fr": {
-    "bytes": 1176344,
-    "allocs": 4864
+    "bytes": 1148967,
+    "allocs": 2267
   },
   "chrome-print": {
-    "bytes": 561141,
-    "allocs": 4229
+    "bytes": 537722,
+    "allocs": 2697
   },
   "chrome-rtl": {
-    "bytes": 199360,
-    "allocs": 1747
+    "bytes": 203167,
+    "allocs": 1137
   },
   "cisa-indesign": {
-    "bytes": 8825400,
-    "allocs": 44434
+    "bytes": 7913242,
+    "allocs": 13052
   },
   "cisa-pdfmaker": {
-    "bytes": 1162989,
-    "allocs": 3737
+    "bytes": 1156418,
+    "allocs": 1972
   },
   "downmark-synthetic": {
-    "bytes": 107521,
-    "allocs": 590
+    "bytes": 106869,
+    "allocs": 411
   },
   "ghostscript-ps2pdf": {
-    "bytes": 272632,
-    "allocs": 1986
+    "bytes": 278864,
+    "allocs": 1612
   },
   "ghostscript-rewrite": {
-    "bytes": 552925,
-    "allocs": 3529
+    "bytes": 560840,
+    "allocs": 2189
   },
   "irs-fw9": {
-    "bytes": 7566407,
-    "allocs": 18340
+    "bytes": 7484074,
+    "allocs": 9146
   },
   "markitdown-test": {
-    "bytes": 1700634,
-    "allocs": 7370
+    "bytes": 1648045,
+    "allocs": 3632
   },
   "quartz-coretext": {
-    "bytes": 528357,
-    "allocs": 2986
+    "bytes": 505215,
+    "allocs": 1491
   },
   "runc-security-audit": {
-    "bytes": 7198421,
-    "allocs": 52240
+    "bytes": 7116636,
+    "allocs": 45371
   }
 }
