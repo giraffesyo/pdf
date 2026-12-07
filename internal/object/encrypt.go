@@ -9,11 +9,11 @@ import (
 // exists, so its strings (/O, /U) are never decrypted; its object number
 // is recorded so a later re-resolution stays exempt too.
 func (r *Reader) initEncrypt(password []byte) error {
-	ev, ok := r.trailer["Encrypt"]
+	ev, ok := r.trailer.get("Encrypt")
 	if !ok {
 		return nil
 	}
-	if ref, ok := ev.(ref); ok {
+	if ref, ok := ev.(*ref); ok {
 		r.encNum = ref.num
 	}
 	enc := Value{r: r, data: ev}

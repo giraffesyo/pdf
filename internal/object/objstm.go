@@ -19,6 +19,10 @@ type objStm struct {
 type objStmCache struct {
 	m     map[int]*objStm
 	order []int
+	// spare is the body of the stream evicted last, kept to decode the
+	// next one into: nothing parsed from a body refers to it, since the
+	// parser copies every string and name it reads.
+	spare []byte
 }
 
 func newObjStmCache() *objStmCache {
@@ -36,6 +40,9 @@ func (c *objStmCache) put(num int, s *objStm) {
 		for len(c.order) > maxObjStmCache {
 			evict := c.order[0]
 			c.order = c.order[1:]
+			if old := c.m[evict]; old != nil && cap(old.body) > cap(c.spare) {
+				c.spare = old.body[:0]
+			}
 			delete(c.m, evict)
 		}
 	}
@@ -66,7 +73,7 @@ func (r *Reader) objStmObject(stmNum, idx, wantNum int) (any, error) {
 	// Packed objects carry no "N G obj" wrapper and are already decrypted
 	// (the container stream was decrypted as a whole), so parse the body
 	// slice directly with no string-decryption pass.
-	p := &objParser{lex: newLexer(os.body[start:end]), r: r}
+	p := objParser{lex: lexer{buf: os.body[start:end]}, r: r}
 	v, perr := p.parseObject(0)
 	if perr != nil {
 		return nil, perr
@@ -93,13 +100,14 @@ func (r *Reader) loadObjStm(stmNum int) (*objStm, error) {
 	if !ok {
 		return nil, errors.New("pdf: /ObjStm reference is not a stream")
 	}
-	data, err := r.rawStreamBytes(s)
+	data, err := r.rawStreamBytesInto(r.objStms.spare, s)
+	r.objStms.spare = nil
 	if err != nil {
 		return nil, err
 	}
 
-	n := int(r.asInt(s.d["N"]))
-	first := int(r.asInt(s.d["First"]))
+	n := int(r.asInt(s.d.lookup("N")))
+	first := int(r.asInt(s.d.lookup("First")))
 	if n < 0 || n > maxObjStmObjs || first < 0 || first > len(data) {
 		return nil, errors.New("pdf: object stream /N or /First out of range")
 	}

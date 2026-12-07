@@ -131,6 +131,11 @@ type Page struct {
 	Warnings    []Warning
 
 	layout LayoutOptions
+	// blocks gives the structure block of the page's runs of glyphs, for
+	// reading a tagged page in its structure tree's order, over the first
+	// blockGlyphs glyphs: those the content streams drew.
+	blocks      []blockRun
+	blockGlyphs int
 }
 
 // Document is the extraction result for a whole file.
@@ -285,6 +290,28 @@ func extractDocument(
 		file:        r,
 		size:        size,
 	}
+	if !opts.Layout.IgnoreStructure {
+		// Read once, before any page, and shared read-only by the workers.
+		selected := make(map[int]bool, len(numbers))
+		for _, pageNumber := range numbers {
+			if num, ok := pageNodes[pageNumber-1].ObjectNumber(); ok {
+				selected[num] = true
+			}
+		}
+		ex.structure, err = readStructure(ctx, reader, selected, onlyPage(pageNodes))
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return doc, ctxErr
+			}
+			code := WarningMalformedDocument
+			if errors.Is(err, errStructureLimit) {
+				code = WarningWorkLimit
+			}
+			if strictErr := addDocumentWarning(code, err); strictErr != nil {
+				return doc, strictErr
+			}
+		}
+	}
 
 	// deliver applies one page's result to the document in page order,
 	// reporting whether extraction stops here.
@@ -352,6 +379,9 @@ type pageExtractor struct {
 	jbig2       *jbig2Cache
 	file        io.ReaderAt
 	size        int64
+	// structure is the document's structure tree, read for the reading
+	// order it records; nil when untagged.
+	structure *structure
 }
 
 func (e *pageExtractor) extract(state *pageState, pageNode object.Value, pageNumber int) pageOutcome {
@@ -394,6 +424,10 @@ func (e *pageExtractor) extract(state *pageState, pageNode object.Value, pageNum
 	}
 	if errors.Is(err, errStopPage) {
 		err = nil
+	}
+	if num, ok := pageNode.ObjectNumber(); ok {
+		page.blocks = e.structure.pageBlocks(num, state.glyphs.runs)
+		page.blockGlyphs = state.glyphs.len()
 	}
 	page.Glyphs = state.glyphs.take()
 	page.ImageCount = w.imageCount
@@ -909,6 +943,11 @@ type walker struct {
 	warnings []Warning
 	depth    int
 	forms    []int // object numbers of the Form XObjects being drawn
+	// mcidOwner is the stream marked-content IDs are numbered in, for the
+	// structure tree: 0 for the page's contents, a form XObject's object
+	// number for one that has its own (StructParents), or -1 where they
+	// mean nothing — a form without, an annotation's appearance.
+	mcidOwner int32
 	// imagesCapped is set once the page has painted more images than
 	// MaxImagesPerPage; later ones are not recorded.
 	imagesCapped bool
@@ -945,6 +984,13 @@ type glyphBuffer struct {
 	chunks [][]Glyph // every chunk but the last is full
 	n      int       // glyphs held
 	free   [][]Glyph // recycled chunks
+	// key is the content the glyphs being added draw, as a structure
+	// tree names it, and runs records where each run of glyphs drawing
+	// the same content starts, the last of them runKey's. A page drawing
+	// no such content has none.
+	key    contentKey
+	runKey contentKey
+	runs   []contentRun
 }
 
 // glyphChunk is 24 KiB of glyphs: comfortably below the runtime's
@@ -953,23 +999,52 @@ const glyphChunk = 256
 
 func (b *glyphBuffer) len() int { return b.n }
 
+// add appends a glyph. It is the walk's innermost step, so what it does
+// only now and then — start a chunk, or a run of content — is apart.
 func (b *glyphBuffer) add(g Glyph) {
+	if b.key != b.runKey {
+		b.startRun()
+	}
 	if b.n%glyphChunk == 0 {
-		var c []Glyph
-		if k := len(b.free); k > 0 {
-			c, b.free = b.free[k-1][:0], b.free[:k-1]
-		} else {
-			c = make([]Glyph, 0, glyphChunk)
-		}
-		b.chunks = append(b.chunks, c)
+		b.startChunk()
 	}
 	last := &b.chunks[len(b.chunks)-1]
 	*last = append(*last, g)
 	b.n++
 }
 
+// addAs adds a glyph drawing the content key names.
+func (b *glyphBuffer) addAs(g Glyph, key contentKey) {
+	saved := b.key
+	b.key = key
+	b.add(g)
+	b.key = saved
+}
+
+func (b *glyphBuffer) startRun() {
+	b.runs = append(b.runs, contentRun{start: b.n, key: b.key})
+	b.runKey = b.key
+}
+
+func (b *glyphBuffer) startChunk() {
+	var c []Glyph
+	if k := len(b.free); k > 0 {
+		c, b.free = b.free[k-1][:0], b.free[:k-1]
+	} else {
+		c = make([]Glyph, 0, glyphChunk)
+	}
+	b.chunks = append(b.chunks, c)
+}
+
 // truncate drops the glyphs from index n on.
 func (b *glyphBuffer) truncate(n int) {
+	for k := len(b.runs); k > 0 && b.runs[k-1].start >= n; k-- {
+		b.runs = b.runs[:k-1]
+	}
+	b.runKey = contentKey{}
+	if k := len(b.runs); k > 0 {
+		b.runKey = b.runs[k-1].key
+	}
 	for b.n > n {
 		last := &b.chunks[len(b.chunks)-1]
 		drop := min(len(*last), b.n-n)
@@ -998,9 +1073,22 @@ func (b *glyphBuffer) tail(n int) []Glyph {
 	return out
 }
 
+// keyAt returns the content the glyph at index i draws.
+func (b *glyphBuffer) keyAt(i int) contentKey {
+	key := contentKey{}
+	for _, r := range slices.Backward(b.runs) {
+		if r.start <= i {
+			key = r.key
+			break
+		}
+	}
+	return key
+}
+
 // take returns the glyphs as one exact slice and empties the buffer,
 // keeping the chunks for the next page.
 func (b *glyphBuffer) take() []Glyph {
+	b.key, b.runKey, b.runs = contentKey{}, contentKey{}, b.runs[:0]
 	if b.n == 0 {
 		return nil
 	}
@@ -1335,7 +1423,20 @@ func (w *walker) walkStream(strm, resources object.Value, gs gstate) error {
 			if numbered {
 				w.forms = append(w.forms, num)
 			}
+			// What the form draws is named for the structure tree by the
+			// form as a whole (StructParent), by its own marked-content
+			// IDs (StructParents), or by the content drawing it.
+			owner, key := w.mcidOwner, w.glyphs.key
+			w.mcidOwner = -1
+			if _, whole := xobj.Key("StructParent").Int64(); whole && numbered {
+				w.glyphs.key = objectKey(num)
+			} else if _, own := xobj.Key("StructParents").Int64(); own && numbered {
+				if stream, ok := objectOwner(num); ok {
+					w.mcidOwner = stream
+				}
+			}
 			err := w.walkStream(xobj, subRes, sub)
+			w.mcidOwner, w.glyphs.key = owner, key
 			if numbered {
 				w.forms = w.forms[:len(w.forms)-1]
 			}
@@ -1364,7 +1465,12 @@ func (w *walker) walkStream(strm, resources object.Value, gs gstate) error {
 				args[1].kind != opName && args[1].kind != opDict {
 				return malformedOperator("BDC")
 			}
-			marked = append(marked, newMarkedContent(args[0].name, args[1], resources, w.glyphs.len(), tm, gs))
+			mark := newMarkedContent(args[0].name, args[1], resources, w.glyphs.len(), tm, gs)
+			if mark.mcid >= 0 && w.mcidOwner >= 0 {
+				mark.setsKey, mark.prevKey = true, w.glyphs.key
+				w.glyphs.key = mcidKey(w.mcidOwner, mark.mcid)
+			}
+			marked = append(marked, mark)
 		case "EMC":
 			if len(args) != 0 {
 				return malformedOperator("EMC")
@@ -1464,6 +1570,12 @@ type markedContent struct {
 	artifact   bool
 	tm         matrix
 	gs         gstate
+	// mcid is the sequence's marked-content ID, or -1. A sequence whose
+	// ID the structure tree can name sets the glyph buffer's key while it
+	// lasts, and restores prevKey when it ends.
+	mcid    int
+	setsKey bool
+	prevKey contentKey
 }
 
 func newMarkedContent(
@@ -1479,6 +1591,7 @@ func newMarkedContent(
 		artifact:   tag == "Artifact",
 		tm:         tm,
 		gs:         gs,
+		mcid:       -1,
 	}
 	switch property.kind {
 	case opDict:
@@ -1488,6 +1601,10 @@ func newMarkedContent(
 		}
 		if typ, ok := property.dict["Type"]; ok && typ.kind == opName && typ.name == "Artifact" {
 			mark.artifact = true
+		}
+		if id, ok := property.dict["MCID"]; ok && id.kind == opNum &&
+			id.num >= 0 && id.num < math.MaxInt32 && id.num == math.Trunc(id.num) {
+			mark.mcid = int(id.num)
 		}
 	case opName:
 		value := resources.Key("Properties").Key(property.name)
@@ -1500,12 +1617,18 @@ func newMarkedContent(
 			if value.Key("Type").Name() == "Artifact" {
 				mark.artifact = true
 			}
+			if id, ok := value.Key("MCID").Int64(); ok && validMCID(id) {
+				mark.mcid = int(id)
+			}
 		}
 	}
 	return mark
 }
 
 func (w *walker) finishMarkedContent(mark markedContent) {
+	if mark.setsKey {
+		defer func() { w.glyphs.key = mark.prevKey }()
+	}
 	if mark.glyphStart > w.glyphs.len() {
 		return
 	}
@@ -1515,6 +1638,11 @@ func (w *walker) finishMarkedContent(mark markedContent) {
 	}
 	if !mark.hasActual {
 		return
+	}
+	// The replacement draws what the glyphs it replaces drew.
+	key := w.glyphs.key
+	if mark.glyphStart < w.glyphs.len() {
+		key = w.glyphs.keyAt(mark.glyphStart)
 	}
 	replaced := w.glyphs.tail(mark.glyphStart)
 	w.glyphs.truncate(mark.glyphStart)
@@ -1528,7 +1656,7 @@ func (w *walker) finishMarkedContent(mark markedContent) {
 			size = 1
 		}
 		advance := float64(len([]rune(mark.actualText))) * size * 0.5
-		w.glyphs.add(positionedGlyph(mark.actualText, trm, size, mark.gs.rise, advance))
+		w.glyphs.addAs(positionedGlyph(mark.actualText, trm, size, mark.gs.rise, advance), key)
 		return
 	}
 	// The replacement spans from the first glyph's origin to the last
@@ -1541,7 +1669,7 @@ func (w *walker) finishMarkedContent(mark markedContent) {
 	if glyph.Advance > 0 {
 		glyph.Direction = Point{X: dx / glyph.Advance, Y: dy / glyph.Advance}
 	}
-	w.glyphs.add(glyph)
+	w.glyphs.addAs(glyph, key)
 }
 
 func positionedGlyph(text string, trm matrix, fontSize, rise, advance float64) Glyph {

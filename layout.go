@@ -28,14 +28,26 @@ type layoutLine struct {
 }
 
 func reconstructPositionText(page Page, layout LayoutOptions) string {
-	if len(page.Glyphs) == 0 {
+	var blocks glyphBlocks
+	if !layout.IgnoreStructure {
+		blocks = page.glyphBlocks()
+	}
+	return positionText(page.Glyphs, blocks, page.MediaBox, layout)
+}
+
+// positionText reconstructs text from glyphs by their positions, and
+// block by block in the structure tree's order where blocks gives the
+// structure block of each glyph and most of the text is in one.
+func positionText(glyphs []Glyph, blocks glyphBlocks, mediaBox Rect, layout LayoutOptions) string {
+	if len(glyphs) == 0 {
 		return ""
 	}
-	lines := buildLayoutLines(page.Glyphs, layout.KeepDuplicateGlyphs)
-	if !layout.KeepOffPageText && pageBoxSet(page.MediaBox) {
+	byStructure := readsByStructure(glyphs, blocks)
+	lines := buildLayoutLines(glyphs, layout.KeepDuplicateGlyphs)
+	if !layout.KeepOffPageText && pageBoxSet(mediaBox) {
 		kept := lines[:0]
 		for i := range lines {
-			if clipLineToPage(&lines[i], page.MediaBox) {
+			if clipLineToPage(&lines[i], mediaBox) {
 				kept = append(kept, lines[i])
 			}
 		}
@@ -43,7 +55,11 @@ func reconstructPositionText(page Page, layout LayoutOptions) string {
 	}
 	sc, _ := orderScratchPool.Get().(*orderScratch)
 	defer putOrderScratch(sc)
-	lines = readingOrder(lines, layout.Mode == LayoutColumns, sc)
+	if byStructure {
+		lines = structureOrder(lines, blocks, layout.Mode == LayoutColumns, sc)
+	} else {
+		lines = readingOrder(lines, layout.Mode == LayoutColumns, sc)
+	}
 
 	var b strings.Builder
 	for _, line := range lines {
@@ -672,8 +688,18 @@ func (p Page) GlyphsIn(region Rect) []Glyph {
 
 // TextIn reconstructs text from glyphs intersecting region.
 func (p Page) TextIn(region Rect, layout LayoutOptions) string {
-	p.Glyphs = p.GlyphsIn(region)
-	return p.TextWithOptions(layout)
+	if layout.Mode == LayoutContentOrder {
+		p.Glyphs = p.GlyphsIn(region)
+		return p.TextWithOptions(layout)
+	}
+	glyphs := p.GlyphsIn(region)
+	var blocks glyphBlocks
+	if all := p.glyphBlocks(); len(all.runs) > 0 && !layout.IgnoreStructure {
+		blocks = all.subset(len(p.Glyphs), func(i int) bool {
+			return rectsIntersect(glyphRect(p.Glyphs[i]), region)
+		})
+	}
+	return positionText(glyphs, blocks, p.MediaBox, layout)
 }
 
 func glyphRect(g Glyph) Rect {

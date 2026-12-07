@@ -152,13 +152,22 @@ const (
 	// while tables, whose short cells share every row, read row by row.
 	// Text spanning the columns — a title, a full-width figure caption —
 	// ends the band and reads in its place.
+	//
+	// A tagged page — one whose text is mostly in the document's
+	// structure tree — reads in the order the tree records instead:
+	// paragraph by paragraph, heading by heading, a list item or table
+	// row at a time, each laid out by position as above. Text the tree
+	// leaves out, such as running headers and footers, reads where it
+	// stands. LayoutOptions.IgnoreStructure reads such pages by position
+	// alone.
 	LayoutPosition LayoutMode = iota
 	// LayoutContentOrder preserves the order in which glyphs occur in content
 	// streams, inserting line breaks only when the baseline changes.
 	LayoutContentOrder
 	// LayoutColumns reads every band of lines split by a common gutter
 	// column by column, tables included: LayoutPosition's column reading
-	// without its test for prose.
+	// without its test for prose. A tagged page reads in its structure
+	// tree's order as with LayoutPosition, each block of it this way.
 	LayoutColumns
 )
 
@@ -178,6 +187,13 @@ type LayoutOptions struct {
 	// default text reconstruction reads each such glyph once, as poppler
 	// and PDFBox do; Page.Glyphs reports every painted glyph either way.
 	KeepDuplicateGlyphs bool
+
+	// IgnoreStructure reads tagged pages by the position of their text
+	// alone, as untagged pages are read, rather than in the order the
+	// document's structure tree records. Set in Options.Layout, it also
+	// skips reading the tree, and pages extracted so have no structure
+	// for a later TextWithOptions to read by.
+	IgnoreStructure bool
 }
 
 // Point is a coordinate in unrotated PDF page space.

@@ -29,7 +29,7 @@ type Reader struct {
 
 	xref    []xrefEntry
 	objBuf  []byte // parse window reused by parseObjectAt; see sliceInto
-	trailer dict
+	trailer *dict
 	dec     *crypt.Decryptor
 	encNum  int // object number of the /Encrypt dict (strings never decrypt)
 
@@ -37,6 +37,22 @@ type Reader struct {
 	resolving map[int]bool // objects mid-resolution, to break cycles
 	objStms   *objStmCache
 	err       error // first resolution error (sticky)
+
+	// refs is the block references are allocated from, and values the
+	// stack of array elements being parsed; see newRef and parseArray.
+	refs   []ref
+	values []Value
+	// dicts and entries are the blocks dictionaries are allocated from,
+	// and pending the stack of entries being parsed; see newDict.
+	dicts   []dict
+	entries []dictEntry
+	pending []dictEntry
+	// arrays and elements are the blocks arrays are allocated from, and
+	// strs the short literal strings already read; see newArray and
+	// internString.
+	arrays   [][]Value
+	elements []Value
+	strs     map[string]any
 }
 
 // NewReader parses the file's cross-reference data and trailer, preparing
@@ -99,6 +115,11 @@ func (r *Reader) Clone() *Reader {
 	}
 }
 
+// NumObjects returns one more than the largest object number the file's
+// cross-reference data lists: every object number the file can resolve
+// is below it.
+func (r *Reader) NumObjects() int { return len(r.xref) }
+
 // Object returns the indirect object with the given number as a value
 // rooted in r, or null if r has no such object. It lets a caller that
 // located an object through one Reader reach the same object through
@@ -107,7 +128,7 @@ func (r *Reader) Object(num int) Value {
 	if num < 0 || num >= len(r.xref) {
 		return Value{}
 	}
-	return Value{r: r, data: ref{num: num, gen: r.xref[num].gen}}
+	return Value{r: r, data: r.newRef(num, r.xref[num].gen)}
 }
 
 // Trailer returns the document trailer dictionary.
@@ -258,7 +279,8 @@ var errNeedMore = errors.New("pdf: object window too small")
 // starting at file offset base). For streams it computes the absolute
 // data offset and resolves /Length.
 func (r *Reader) parseIndirect(buf []byte, base int64, wantNum, wantGen int) (obj any, consumed int, isStream bool, err error) {
-	lex := newLexer(buf)
+	p := objParser{lex: lexer{buf: buf}, r: r}
+	lex := &p.lex
 	n := lex.next()
 	g := lex.next()
 	kw := lex.next()
@@ -268,7 +290,6 @@ func (r *Reader) parseIndirect(buf []byte, base int64, wantNum, wantGen int) (ob
 	if int(n.num) != wantNum {
 		return nil, 0, false, fmt.Errorf("pdf: object %d: found %d instead", wantNum, n.num)
 	}
-	p := &objParser{lex: lex, r: r}
 	val, perr := p.parseObject(0)
 	if errors.Is(perr, io.EOF) && int64(len(buf)) < r.size-base {
 		return nil, 0, false, errNeedMore
@@ -289,7 +310,7 @@ func (r *Reader) parseIndirect(buf []byte, base int64, wantNum, wantGen int) (ob
 		return nil, 0, false, errNeedMore
 	}
 	if t.kind == tokKeyword && t.str == "stream" {
-		d, ok := val.(dict)
+		d, ok := val.(*dict)
 		if !ok {
 			return nil, 0, false, fmt.Errorf("pdf: object %d: stream without dict", wantNum)
 		}
@@ -312,8 +333,8 @@ func (r *Reader) parseIndirect(buf []byte, base int64, wantNum, wantGen int) (ob
 // streamLength returns the stream's byte length: the resolved /Length if
 // it is present and validated by an "endstream" at the boundary, else a
 // bounded forward scan for "endstream".
-func (r *Reader) streamLength(d dict, dataStart int64) int64 {
-	if lv, ok := d["Length"]; ok {
+func (r *Reader) streamLength(d *dict, dataStart int64) int64 {
+	if lv, ok := d.get("Length"); ok {
 		n := r.asInt(lv)
 		if n > 0 && dataStart+n <= r.size && r.endstreamAt(dataStart+n) {
 			return n
@@ -355,7 +376,7 @@ func (r *Reader) asInt(v any) int64 {
 	switch x := v.(type) {
 	case int64:
 		return x
-	case ref:
+	case *ref:
 		obj, err := r.object(x.num, x.gen)
 		if err != nil {
 			return 0
@@ -373,14 +394,14 @@ func (r *Reader) decryptStrings(v any, num, gen int) any {
 	switch x := v.(type) {
 	case string:
 		return string(r.dec.DecryptString(num, gen, []byte(x)))
-	case dict:
-		for k, e := range x {
-			x[k] = r.decryptStrings(e, num, gen)
+	case *dict:
+		for i := range x.entries {
+			x.entries[i].value = r.decryptStrings(x.entries[i].value, num, gen)
 		}
 		return x
-	case []Value:
-		for i := range x {
-			x[i].data = r.decryptStrings(x[i].data, num, gen)
+	case *[]Value:
+		for i := range *x {
+			(*x)[i].data = r.decryptStrings((*x)[i].data, num, gen)
 		}
 		return x
 	default:
@@ -448,7 +469,7 @@ func (c *releasingReader) Close() error {
 // streamExempt reports streams that are never encrypted: cross-reference
 // streams and the Identity crypt filter.
 func (r *Reader) streamExempt(s *stream) bool {
-	if n, ok := s.d["Type"].(name); ok && n == "XRef" {
+	if n, ok := s.d.lookup("Type").(name); ok && n == "XRef" {
 		return true
 	}
 	return false

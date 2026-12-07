@@ -15,7 +15,7 @@ import (
 // With untilImage set the chain stops at the first image codec, which is
 // returned with its parameters rather than applied; otherwise an image
 // codec in the chain is an error, as it is for any non-image stream.
-func (r *Reader) applyFilters(body io.Reader, d dict, untilImage bool) (io.Reader, func(), ImageFilter, error) {
+func (r *Reader) applyFilters(body io.Reader, d *dict, untilImage bool) (io.Reader, func(), ImageFilter, error) {
 	filters := filterNames(d)
 	if len(filters) == 0 {
 		return body, nil, ImageFilter{}, nil
@@ -74,29 +74,29 @@ type ImageFilter struct {
 // decodeParmValue returns the i-th filter's /DecodeParms dictionary as a
 // Value, so callers can resolve entries the filter layer does not model
 // (a /JBIG2Globals stream, for example).
-func decodeParmValue(r *Reader, d dict, i int) Value {
-	pv, ok := d["DecodeParms"]
+func decodeParmValue(r *Reader, d *dict, i int) Value {
+	pv, ok := d.get("DecodeParms")
 	if !ok {
-		pv = d["DP"]
+		pv = d.lookup("DP")
 	}
 	switch x := pv.(type) {
-	case dict:
+	case *dict:
 		if i == 0 {
 			return Value{r: r, data: x}
 		}
-	case []Value:
-		if i < len(x) {
-			return x[i]
+	case *[]Value:
+		if i < len(*x) {
+			return (*x)[i]
 		}
 	}
 	return Value{}
 }
 
 // filterNames returns the /Filter (or abbreviated /F) entries in order.
-func filterNames(d dict) []string {
-	v, ok := d["Filter"]
+func filterNames(d *dict) []string {
+	v, ok := d.get("Filter")
 	if !ok {
-		v, ok = d["F"]
+		v, ok = d.get("F")
 		if !ok {
 			return nil
 		}
@@ -104,9 +104,9 @@ func filterNames(d dict) []string {
 	switch x := v.(type) {
 	case name:
 		return []string{string(x)}
-	case []Value:
-		names := make([]string, 0, len(x))
-		for _, e := range x {
+	case *[]Value:
+		names := make([]string, 0, len(*x))
+		for _, e := range *x {
 			names = append(names, e.Name())
 		}
 		return names
@@ -116,20 +116,20 @@ func filterNames(d dict) []string {
 }
 
 // decodeParms returns per-filter parameters aligned with the filter list.
-func decodeParms(r *Reader, d dict, n int) []filter.Params {
+func decodeParms(r *Reader, d *dict, n int) []filter.Params {
 	out := make([]filter.Params, n)
-	pv, ok := d["DecodeParms"]
+	pv, ok := d.get("DecodeParms")
 	if !ok {
-		pv = d["DP"]
+		pv = d.lookup("DP")
 	}
 	switch x := pv.(type) {
-	case dict:
+	case *dict:
 		if n > 0 {
 			out[0] = paramsFromDict(r, x)
 		}
-	case []Value:
-		for i := 0; i < n && i < len(x); i++ {
-			if pd, ok := x[i].resolve().data.(dict); ok {
+	case *[]Value:
+		for i := 0; i < n && i < len(*x); i++ {
+			if pd, ok := (*x)[i].resolve().data.(*dict); ok {
 				out[i] = paramsFromDict(r, pd)
 			}
 		}
@@ -137,14 +137,14 @@ func decodeParms(r *Reader, d dict, n int) []filter.Params {
 	return out
 }
 
-func paramsFromDict(r *Reader, d dict) filter.Params {
+func paramsFromDict(r *Reader, d *dict) filter.Params {
 	p := filter.Params{
-		Predictor:        int(r.asInt(d["Predictor"])),
-		Colors:           int(r.asInt(d["Colors"])),
-		BitsPerComponent: int(r.asInt(d["BitsPerComponent"])),
-		Columns:          int(r.asInt(d["Columns"])),
+		Predictor:        int(r.asInt(d.lookup("Predictor"))),
+		Colors:           int(r.asInt(d.lookup("Colors"))),
+		BitsPerComponent: int(r.asInt(d.lookup("BitsPerComponent"))),
+		Columns:          int(r.asInt(d.lookup("Columns"))),
 	}
-	if ec, ok := d["EarlyChange"].(int64); ok && ec == 0 {
+	if ec, ok := d.lookup("EarlyChange").(int64); ok && ec == 0 {
 		p.NoEarlyChange = true
 	}
 	return p

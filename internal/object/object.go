@@ -63,12 +63,9 @@ type ref struct {
 // name distinguishes a PDF /Name from a string literal in the object graph.
 type name string
 
-// dict is a PDF dictionary. Keys are stored without the leading slash.
-type dict map[string]any
-
 // stream is a dictionary plus a locator for its raw (still-encoded) bytes.
 type stream struct {
-	d      dict
+	d      *dict
 	offset int64 // absolute file offset of the first data byte
 	length int64 // resolved /Length, or -1 if it must be recovered
 	owner  ref   // enclosing indirect object, for decryption
@@ -79,7 +76,7 @@ type stream struct {
 // references lazily.
 type Value struct {
 	r     *Reader
-	data  any // nil | bool | int64 | float64 | string | name | dict | array | *stream | ref
+	data  any // nil | bool | int64 | float64 | string | name | *dict | *[]Value | *stream | *ref
 	owner ref // object this value was parsed from, for decryption context
 }
 
@@ -118,7 +115,7 @@ func (v Value) Trailer() Value {
 // ObjectNumber returns the indirect object number represented by v. Direct
 // values have no object number.
 func (v Value) ObjectNumber() (int, bool) {
-	ref, ok := v.data.(ref)
+	ref, ok := v.data.(*ref)
 	if !ok {
 		return 0, false
 	}
@@ -133,10 +130,10 @@ func (v Value) ObjectNumber() (int, bool) {
 //	float64    Real
 //	string     String
 //	name       Name
-//	dict       Dict
-//	[]Value    Array
+//	*dict      Dict
+//	*[]Value   Array
 //	*stream    Stream
-//	ref        an unresolved indirect reference (resolved on access)
+//	*ref       an unresolved indirect reference (resolved on access)
 
 // Kind reports the object's type, resolving a top-level indirect reference.
 func (v Value) Kind() Kind {
@@ -152,9 +149,9 @@ func (v Value) Kind() Kind {
 		return String
 	case name:
 		return Name
-	case dict:
+	case *dict:
 		return Dict
-	case []Value:
+	case *[]Value:
 		return Array
 	case *stream:
 		return Stream
@@ -217,12 +214,12 @@ func (v Value) RawString() string {
 // dictionary/stream; 0 for other kinds.
 func (v Value) Len() int {
 	switch x := v.resolve().data.(type) {
-	case []Value:
-		return len(x)
-	case dict:
-		return len(x)
+	case *[]Value:
+		return len(*x)
+	case *dict:
+		return x.len()
 	case *stream:
-		return len(x.d)
+		return x.d.len()
 	default:
 		return 0
 	}
@@ -233,16 +230,16 @@ func (v Value) Len() int {
 // receiver is not a dictionary or the key is absent.
 func (v Value) Key(key string) Value {
 	v = v.resolve()
-	var d dict
+	var d *dict
 	switch x := v.data.(type) {
-	case dict:
+	case *dict:
 		d = x
 	case *stream:
 		d = x.d
 	default:
 		return Value{}
 	}
-	child, ok := d[key]
+	child, ok := d.get(key)
 	if !ok {
 		return Value{}
 	}
@@ -253,28 +250,29 @@ func (v Value) Key(key string) Value {
 // needed. It returns null when out of range or not an array.
 func (v Value) Index(i int) Value {
 	v = v.resolve()
-	arr, ok := v.data.([]Value)
-	if !ok || i < 0 || i >= len(arr) {
+	arr, ok := v.data.(*[]Value)
+	if !ok || i < 0 || i >= len(*arr) {
 		return Value{}
 	}
-	return arr[i]
+	return (*arr)[i]
 }
 
-// Keys returns the dictionary's keys in unspecified order, or nil.
+// Keys returns the dictionary's keys in the order they were written, or
+// nil.
 func (v Value) Keys() []string {
 	v = v.resolve()
-	var d dict
+	var d *dict
 	switch x := v.data.(type) {
-	case dict:
+	case *dict:
 		d = x
 	case *stream:
 		d = x.d
 	default:
 		return nil
 	}
-	keys := make([]string, 0, len(d))
-	for k := range d {
-		keys = append(keys, k)
+	keys := make([]string, 0, d.len())
+	for _, e := range d.entries {
+		keys = append(keys, e.key)
 	}
 	return keys
 }
@@ -284,7 +282,7 @@ func (v Value) Keys() []string {
 // loop. Non-reference values are returned unchanged.
 func (v Value) resolve() Value {
 	for hops := 0; ; hops++ {
-		r, ok := v.data.(ref)
+		r, ok := v.data.(*ref)
 		if !ok {
 			return v
 		}
@@ -296,7 +294,7 @@ func (v Value) resolve() Value {
 			v.r.setErr(err)
 			return Value{}
 		}
-		v = Value{r: v.r, data: obj, owner: ref{r.num, r.gen}}
+		v = Value{r: v.r, data: obj, owner: *r}
 	}
 }
 

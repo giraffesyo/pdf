@@ -33,8 +33,16 @@ func (w *walker) walkAppearances(pageNode object.Value, pageResources object.Val
 		return nil
 	}
 	needAppearances := -1 // unknown until a field asks
+	// What an annotation draws, the structure tree names by the annotation
+	// (an OBJR), not by marked content within its appearance.
+	defer func(owner int32) { w.mcidOwner, w.glyphs.key = owner, contentKey{} }(w.mcidOwner)
+	w.mcidOwner = -1
 	for i := range annots.Len() {
 		annot := annots.Index(i)
+		w.glyphs.key = contentKey{}
+		if num, ok := annot.ObjectNumber(); ok {
+			w.glyphs.key = objectKey(num)
+		}
 		appearance := normalAppearance(annot) // most links have none
 		isField := annot.Key("Subtype").Name() == "Widget"
 		if appearance.Kind() != object.Stream && !isField {

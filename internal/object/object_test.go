@@ -65,7 +65,7 @@ func TestValueAccessors(t *testing.T) {
 		"<< /Int 42 /Real 3.5 /Neg -7 /Str (hi) /Name /Foo /Bool true /Arr [1 2 3] /Ref 1 0 R >>",
 	)
 	r := open(t, doc)
-	d := Value{r: r, data: ref{5, 0}}
+	d := Value{r: r, data: &ref{5, 0}}
 
 	if n, ok := d.Key("Int").Int64(); !ok || n != 42 {
 		t.Errorf("Int = %d,%v", n, ok)
@@ -201,7 +201,7 @@ func TestDanglingReferenceIsNull(t *testing.T) {
 	doc := simpleDoc("x")
 	r := open(t, doc)
 	// Object 99 was never defined.
-	v := Value{r: r, data: ref{99, 0}}
+	v := Value{r: r, data: &ref{99, 0}}
 	if !v.IsNull() {
 		t.Error("reference to undefined object must be null")
 	}
