@@ -14,6 +14,11 @@ import (
 // unlocked with the supplied password.
 var ErrPasswordRequired = crypt.ErrPasswordRequired
 
+// ErrFIPSUnsupported reports that a document is encrypted with RC4 or
+// AES-128, whose key derivation needs MD5, while the process runs in FIPS
+// 140-only mode, which does not allow it. AES-256 documents still open.
+var ErrFIPSUnsupported = crypt.ErrFIPSUnsupported
+
 // WarningCode identifies a recoverable extraction problem.
 type WarningCode string
 
