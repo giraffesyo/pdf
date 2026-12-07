@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/giraffesyo/pdf/compare/v0.9.1...v0.10.0) (2026-12-07)
+
+
+### Features
+
+* read tagged PDFs in the order their structure tree records ([#81](https://github.com/giraffesyo/pdf/issues/81)) ([a3003d7](https://github.com/giraffesyo/pdf/commit/a3003d79af492a1369ee7bcfbdc221edddf66d93))
+
 ## [0.9.1](https://github.com/giraffesyo/pdf/compare/v0.9.0...v0.9.1) (2026-12-07)
 
 
