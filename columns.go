@@ -206,12 +206,22 @@ func newRow(line layoutLine, backing []fragment) (row, []fragment) {
 			continue
 		}
 		// The gap runs from the last glyph a reader sees: a space glyph
-		// ending the left column's line would otherwise narrow it. It is
-		// measured in the smaller font, as a heading beside body text
+		// ending the left column's line would otherwise narrow it. Spaces
+		// set flush against the next word are part of the text, as two
+		// spaces between a title and its page are, and bridge the gap. It
+		// is measured in the smaller font, as a heading beside body text
 		// does not widen the body's gutter.
 		if inked >= 0 {
 			prev := line.glyphs[inked]
-			gap := g.X - (prev.X + math.Abs(prev.Advance))
+			from := i // the start of the spaces flush against g
+			for from-1 > inked {
+				s := line.glyphs[from-1]
+				if line.glyphs[from].X-(s.X+math.Abs(s.Advance)) > wordGap(max(g.Size, 1)) {
+					break
+				}
+				from--
+			}
+			gap := line.glyphs[from].X - (prev.X + math.Abs(prev.Advance))
 			if gap >= minGutterEm*max(min(prev.Size, g.Size), 1) {
 				backing = append(backing, newFragment(line, begin, i))
 				begin = i
@@ -402,6 +412,9 @@ func (b *bandState) findGutters() bool {
 		if lo-columnStart < minColumn && !b.explicit {
 			continue // the column to its left is a marker strip
 		}
+		if !b.explicit && b.stripJoinsLeft(k, minGap, minColumn) {
+			continue
+		}
 		b.gutters = append(b.gutters, interval{lo, hi})
 		columnStart = hi
 	}
@@ -410,6 +423,23 @@ func (b *bandState) findGutters() bool {
 		b.gutters = b.gutters[:n-1]
 	}
 	return len(b.gutters) > 0
+}
+
+// stripJoinsLeft reports whether the text just beyond the gap before
+// coverage[k] is too narrow to be a column and stands nearer the text on
+// the gap's left than the text beyond the next gap: a contents page's
+// page numbers, two spaces after their titles and far from the line
+// numbers in the margin, end the titles' lines and are no column.
+func (b *bandState) stripJoinsLeft(k int, minGap, minColumn float64) bool {
+	gap := b.coverage[k].lo - b.coverage[k-1].hi
+	for m := k + 1; m < len(b.coverage); m++ {
+		next := b.coverage[m].lo - b.coverage[m-1].hi
+		if next < minGap {
+			continue
+		}
+		return b.coverage[m-1].hi-b.coverage[k].lo < minColumn && next > gap
+	}
+	return false
 }
 
 // appendBand appends a band's lines in reading order: column by column
