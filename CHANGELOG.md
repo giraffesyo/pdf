@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.1](https://github.com/giraffesyo/pdf/compare/v0.9.0...v0.9.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* an RC4 or AES-128 encrypted PDF panics in FIPS 140-only mode ([#79](https://github.com/giraffesyo/pdf/issues/79)) ([18d3af8](https://github.com/giraffesyo/pdf/commit/18d3af812e1a82328a9ecc5a984ca2818962c66b))
+* read LaTeX two-column pages column by column ([#78](https://github.com/giraffesyo/pdf/issues/78)) ([b778c89](https://github.com/giraffesyo/pdf/commit/b778c8981623aaa4caa090370d21fc1f4ae869ae))
+
 ## [0.9.0](https://github.com/giraffesyo/pdf/compare/v0.8.0...v0.9.0) (2026-11-02)
 
 
